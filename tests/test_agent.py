@@ -169,6 +169,100 @@ class TestRunTurn:
         ]
         assert tool_result_msgs == []
 
+    def test_interrupted_tool_leaves_no_unanswered_tool_use(self, agent, monkeypatch):
+        """Ctrl-C mid-tool must not leave a tool_use the API will reject (issue #2)."""
+        monkeypatch.setattr(
+            agent,
+            "_request",
+            lambda: response(
+                [
+                    block(type="tool_use", id="t1", name="read_file", input={}),
+                    block(type="tool_use", id="t2", name="run_command", input={}),
+                ],
+                "tool_use",
+            ),
+        )
+
+        def fake_dispatch(name, tool_input, ctx):
+            if name == "run_command":
+                raise KeyboardInterrupt
+            return "first result", True
+
+        monkeypatch.setattr("src.agent.loop.dispatch", fake_dispatch)
+        saves = []
+        monkeypatch.setattr(agent.session, "save", lambda: saves.append(1))
+
+        with pytest.raises(KeyboardInterrupt):
+            agent.run_turn("read then run")
+
+        last = agent.session.messages[-1]
+        assert last["role"] == "user"
+        by_id = {r["tool_use_id"]: r for r in last["content"]}
+        assert set(by_id) == {"t1", "t2"}
+        assert by_id["t1"]["content"] == "first result"
+        assert not by_id["t1"].get("is_error")
+        assert by_id["t2"]["is_error"] is True
+        assert saves, "the repaired session must be saved so --resume sees it"
+
+    def test_turn_after_interrupt_has_valid_history(self, agent, monkeypatch):
+        calls = []
+
+        def fake():
+            calls.append(1)
+            if len(calls) == 1:
+                return response(
+                    [block(type="tool_use", id="t1", name="run_command", input={})],
+                    "tool_use",
+                )
+            return response([block(type="text", text="ok")], "end_turn")
+
+        def interrupt(name, tool_input, ctx):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(agent, "_request", fake)
+        monkeypatch.setattr("src.agent.loop.dispatch", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            agent.run_turn("run it")
+
+        assert agent.run_turn("never mind") == "ok"
+        assert unanswered_tool_uses(agent.session.messages) == []
+
+    def test_crash_outside_the_tool_also_keeps_history_valid(self, agent, monkeypatch):
+        """The repair covers any exception mid-round, not only Ctrl-C in dispatch."""
+        monkeypatch.setattr(
+            agent,
+            "_request",
+            lambda: response(
+                [block(type="tool_use", id="t1", name="read_file", input={})], "tool_use"
+            ),
+        )
+        monkeypatch.setattr("src.agent.loop.dispatch", lambda *a: ("fine", True))
+
+        def broken_render(name, result, ok):
+            raise RuntimeError("terminal went away")
+
+        monkeypatch.setattr(agent.renderer, "on_tool_result", broken_render)
+        with pytest.raises(RuntimeError):
+            agent.run_turn("read it")
+        assert unanswered_tool_uses(agent.session.messages) == []
+
+
+def _field(item, name):
+    return item.get(name) if isinstance(item, dict) else getattr(item, name, None)
+
+
+def unanswered_tool_uses(messages):
+    """tool_use ids with no tool_result in the very next message, as the API requires."""
+    missing = []
+    for i, m in enumerate(messages):
+        if m["role"] != "assistant" or not isinstance(m["content"], list):
+            continue
+        ids = {_field(b, "id") for b in m["content"] if _field(b, "type") == "tool_use"}
+        nxt = messages[i + 1]["content"] if i + 1 < len(messages) else []
+        answered = {_field(r, "tool_use_id") for r in nxt} if isinstance(nxt, list) else set()
+        missing += sorted(ids - answered)
+    return missing
+
 
 class TestSession:
     def test_roundtrip_through_disk(self, tmp_path, monkeypatch):

@@ -202,21 +202,42 @@ class Agent:
 
         Server-side tool blocks (web search, web fetch) are already resolved by
         the API and must not get a tool_result.
+
+        If a tool is interrupted (Ctrl-C) or anything else raises, the calls
+        that never finished get error results, the session is recorded and
+        saved, and the exception is re-raised. The history stays valid.
         """
         results: list[dict[str, Any]] = []
-        for block in response.content:
-            if block.type != "tool_use":
-                continue
-            with Timer() as timer:
-                text, ok = dispatch(block.name, dict(block.input or {}), self.ctx)
-            self.tracer.tool_call(block.name, block.input, text, ok, timer.elapsed)
-            self.renderer.on_tool_result(block.name, text, ok)
-            entry: dict[str, Any] = {
-                "type": "tool_result",
-                "tool_use_id": block.id,
-                "content": text,
-            }
-            if not ok:
-                entry["is_error"] = True
-            results.append(entry)
+        try:
+            for block in response.content:
+                if block.type != "tool_use":
+                    continue
+                with Timer() as timer:
+                    text, ok = dispatch(block.name, dict(block.input or {}), self.ctx)
+                self.tracer.tool_call(block.name, block.input, text, ok, timer.elapsed)
+                self.renderer.on_tool_result(block.name, text, ok)
+                entry: dict[str, Any] = {
+                    "type": "tool_result",
+                    "tool_use_id": block.id,
+                    "content": text,
+                }
+                if not ok:
+                    entry["is_error"] = True
+                results.append(entry)
+        except BaseException:
+            # Ctrl-C (KeyboardInterrupt) or similar stopped us mid-tool. The
+            # assistant's tool_use blocks are already in the session, and the API
+            # rejects any tool_use without a tool_result in the next message.
+            done = {r["tool_use_id"] for r in results}
+            for block in response.content:
+                if block.type == "tool_use" and block.id not in done:
+                    results.append({
+                        "type": "tool_result",
+                        "tool_use_id": block.id,
+                        "content": "Interrupted before this tool finished; it may have partly run.",
+                        "is_error": True,
+                    })
+            self.session.add_tool_results(results)
+            self.session.save()
+            raise
         return results
