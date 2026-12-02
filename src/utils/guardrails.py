@@ -42,7 +42,9 @@ _DESTRUCTIVE = re.compile(
 )
 
 # Shell metacharacters that can chain, redirect or substitute a second command.
-_SHELL_OPERATORS = re.compile(r"[;&|><`$\n\r]")
+# `{` is here because the shell expands `{a,b}` after the path check has run,
+# so `cat {~/.ssh/id_rsa,x}` would otherwise read outside the workspace.
+_SHELL_OPERATORS = re.compile(r"[;&|><`$\n\r{]")
 
 # Programs that run arbitrary code or install packages. Never auto-approved,
 # even if a user's ATLAS_SHELL_ALLOWLIST still names them.

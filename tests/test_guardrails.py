@@ -93,6 +93,8 @@ class TestShellBypasses:
             "rg --pre sh pattern",             # rg preprocessor runs a program
             "rg --pre=sh pattern",
             "rm report.txt",                   # plain rm asks rather than being denied
+            "cat {~/.ssh/id_rsa,notes.md}",    # brace expansion hides the path from the check
+            "cat {/etc/hosts,notes.md}",
         ],
     )
     def test_asks(self, cmd):
