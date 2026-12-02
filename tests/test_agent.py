@@ -190,7 +190,12 @@ class TestRunTurn:
 
         monkeypatch.setattr("src.agent.loop.dispatch", fake_dispatch)
         saves = []
-        monkeypatch.setattr(agent.session, "save", lambda: saves.append(1))
+        # Record what is unanswered at the moment of saving, so a save that
+        # happens before the repair fails the test.
+        monkeypatch.setattr(
+            agent.session, "save",
+            lambda: saves.append(unanswered_tool_uses(agent.session.messages)),
+        )
 
         with pytest.raises(KeyboardInterrupt):
             agent.run_turn("read then run")
@@ -202,7 +207,7 @@ class TestRunTurn:
         assert by_id["t1"]["content"] == "first result"
         assert not by_id["t1"].get("is_error")
         assert by_id["t2"]["is_error"] is True
-        assert saves, "the repaired session must be saved so --resume sees it"
+        assert saves == [[]], "the repaired session must be saved so --resume sees it"
 
     def test_turn_after_interrupt_has_valid_history(self, agent, monkeypatch):
         calls = []
@@ -245,6 +250,93 @@ class TestRunTurn:
         with pytest.raises(RuntimeError):
             agent.run_turn("read it")
         assert unanswered_tool_uses(agent.session.messages) == []
+        # The tool finished, so the model gets its real output, not "interrupted".
+        result = agent.session.messages[-1]["content"][0]
+        assert result["content"] == "fine"
+        assert not result.get("is_error")
+
+    def test_tools_after_the_interrupted_one_are_reported_as_not_run(self, agent, monkeypatch):
+        monkeypatch.setattr(
+            agent,
+            "_request",
+            lambda: response(
+                [
+                    block(type="tool_use", id="t1", name="read_file", input={}),
+                    block(type="tool_use", id="t2", name="run_command", input={}),
+                    block(type="tool_use", id="t3", name="write_file", input={}),
+                ],
+                "tool_use",
+            ),
+        )
+
+        def fake_dispatch(name, tool_input, ctx):
+            if name == "run_command":
+                raise KeyboardInterrupt
+            return "done", True
+
+        monkeypatch.setattr("src.agent.loop.dispatch", fake_dispatch)
+        with pytest.raises(KeyboardInterrupt):
+            agent.run_turn("three tools")
+
+        by_id = {r["tool_use_id"]: r for r in agent.session.messages[-1]["content"]}
+        assert "partly run" in by_id["t2"]["content"]
+        assert by_id["t3"]["content"].startswith("Not run")
+        assert by_id["t3"]["is_error"] is True
+
+    def test_failed_save_does_not_hide_the_interrupt(self, agent, monkeypatch):
+        monkeypatch.setattr(
+            agent,
+            "_request",
+            lambda: response(
+                [block(type="tool_use", id="t1", name="run_command", input={})], "tool_use"
+            ),
+        )
+
+        def interrupt(name, tool_input, ctx):
+            raise KeyboardInterrupt
+
+        def disk_full():
+            raise OSError("No space left on device")
+
+        monkeypatch.setattr("src.agent.loop.dispatch", interrupt)
+        monkeypatch.setattr(agent.session, "save", disk_full)
+        with pytest.raises(KeyboardInterrupt):
+            agent.run_turn("run it")
+        assert unanswered_tool_uses(agent.session.messages) == []
+
+    def test_tool_call_cut_off_by_max_tokens_is_answered_next_turn(self, agent, monkeypatch):
+        calls = []
+
+        def fake():
+            calls.append(1)
+            if len(calls) == 1:
+                return response(
+                    [block(type="tool_use", id="t1", name="write_file", input={})],
+                    "max_tokens",
+                )
+            return response([block(type="text", text="ok")], "end_turn")
+
+        monkeypatch.setattr(agent, "_request", fake)
+        agent.run_turn("write a huge file")
+        sent = []
+        monkeypatch.setattr(
+            agent, "_request",
+            lambda: sent.append(unanswered_tool_uses(agent.session.messages))
+            or response([block(type="text", text="ok")], "end_turn"),
+        )
+        agent.run_turn("try again")
+        assert sent == [[]], "the next request must not carry an unanswered tool_use"
+
+    def test_memory_note_from_an_unanswered_turn_is_dropped(self, agent, monkeypatch):
+        """A system note must be last or followed by an assistant turn."""
+        agent.session.add_user("first question")
+        agent.session.add_system("recalled memory")  # Ctrl-C hit while streaming
+        monkeypatch.setattr(
+            agent, "_request", lambda: response([block(type="text", text="ok")], "end_turn")
+        )
+        agent.run_turn("second question")
+        roles = [m["role"] for m in agent.session.messages]
+        assert ("system", "user") not in zip(roles, roles[1:])
 
 
 def _field(item, name):

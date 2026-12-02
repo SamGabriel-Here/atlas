@@ -8,6 +8,7 @@ passed back unchanged for the model to continue a turn correctly.
 from __future__ import annotations
 
 import json
+import os
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -25,6 +26,11 @@ def _to_jsonable(value: Any) -> Any:
     if isinstance(value, dict):
         return {k: _to_jsonable(v) for k, v in value.items()}
     return value
+
+
+def _field(block: Any, name: str) -> Any:
+    """Read a content-block field from an SDK object or a loaded dict."""
+    return block.get(name) if isinstance(block, dict) else getattr(block, name, None)
 
 
 @dataclass
@@ -57,6 +63,32 @@ class Session:
     def add_tool_results(self, results: list[dict[str, Any]]) -> None:
         self.messages.append({"role": "user", "content": results})
 
+    def repair_tail(self) -> None:
+        """Close a turn that ended half-way so the next request is valid.
+
+        A trailing system note never got its assistant reply, so it goes.
+        A trailing assistant turn with tool_use blocks never got results, so
+        each one is answered with an error saying it did not run.
+        """
+        if self.messages and self.messages[-1].get("role") == "system":
+            self.messages.pop()
+        if not self.messages or self.messages[-1].get("role") != "assistant":
+            return
+        content = self.messages[-1].get("content")
+        if not isinstance(content, list):
+            return
+        ids = [_field(b, "id") for b in content if _field(b, "type") == "tool_use"]
+        if ids:
+            self.add_tool_results([
+                {
+                    "type": "tool_result",
+                    "tool_use_id": i,
+                    "content": "Not run: the turn ended before this tool ran.",
+                    "is_error": True,
+                }
+                for i in ids
+            ])
+
     def drop_system_messages(self) -> None:
         """Remove role=system entries, for models that do not accept them."""
         self.messages = [m for m in self.messages if m.get("role") != "system"]
@@ -70,7 +102,11 @@ class Session:
             "updated_at": datetime.now(timezone.utc).isoformat(),
             "messages": _to_jsonable(self.messages),
         }
-        self.path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+        # Write aside, then swap in: an interrupt mid-write leaves the old
+        # file intact instead of a truncated one that --resume cannot read.
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        tmp.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+        os.replace(tmp, self.path)
 
     @classmethod
     def load(cls, session_id: str) -> "Session":

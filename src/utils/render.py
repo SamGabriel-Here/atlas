@@ -10,6 +10,7 @@ import sys
 from typing import Any
 
 from rich.console import Console
+from rich.markup import escape
 from rich.text import Text
 
 console = Console()
@@ -83,11 +84,11 @@ class ConsoleRenderer:
         first = (result or "").strip().splitlines()
         summary = first[0][:110] if first else ""
         colour = "cyan" if ok else "red"
-        console.print(f"  [{colour}]{label}[/] [dim]{summary}[/]", highlight=False)
+        console.print(f"  [{colour}]{label}[/] [dim]{escape(summary)}[/]", highlight=False)
 
     def on_notice(self, message: str) -> None:
         self._end_line()
-        console.print(f"  [yellow]note[/] {message}", highlight=False)
+        console.print(f"  [yellow]note[/] {escape(message)}", highlight=False)
 
     def on_turn_end(self, cost: float, usage: Any) -> None:
         self._end_line()
@@ -99,8 +100,8 @@ class ConsoleRenderer:
         self._end_line()
         console.print()
         console.print("  [bold yellow]shell approval[/]", highlight=False)
-        console.print(f"  [white]{command}[/]", highlight=False)
-        console.print(f"  [dim]{reason}[/]", highlight=False)
+        console.print(f"  [white]{escape(command)}[/]", highlight=False)
+        console.print(f"  [dim]{escape(reason)}[/]", highlight=False)
         try:
             answer = console.input("  run it? [y/N] ").strip().lower()
         except (EOFError, KeyboardInterrupt):
