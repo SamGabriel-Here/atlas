@@ -95,6 +95,13 @@ class TestShellBypasses:
             "rm report.txt",                   # plain rm asks rather than being denied
             "cat {~/.ssh/id_rsa,notes.md}",    # brace expansion hides the path from the check
             "cat {/etc/hosts,notes.md}",
+            "git grep -O'touch pwned' import",  # -O runs a pager command on the matches
+            "git grep -iOvim import",           # ... also inside a bundle of short flags
+            "git grep --open-files-in-pager=sh x",
+            "git grep --open-files=sh x",       # git accepts abbreviated long options
+            "git diff --ext-diff",              # runs the configured external diff
+            "git log -p --textconv",            # runs the configured textconv filter
+            "rg --hostname-bin=whoami x",       # rg runs this to build hyperlinks
         ],
     )
     def test_asks(self, cmd):
@@ -102,7 +109,10 @@ class TestShellBypasses:
 
     @pytest.mark.parametrize(
         "cmd",
-        ["ls -la", "cat notes.md", "git log --oneline", "git status", "find . -name '*.py'"],
+        [
+            "ls -la", "cat notes.md", "git log --oneline", "git status", "find . -name '*.py'",
+            "git grep -n TODO", "git diff --no-ext-diff", "rg --pre-glob '*.gz' x",
+        ],
     )
     def test_read_only_inside_workspace_still_runs(self, cmd):
         assert self.verdict(cmd) == "allow"
