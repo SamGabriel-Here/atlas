@@ -102,6 +102,11 @@ class TestShellBypasses:
             "git diff --ext-diff",              # runs the configured external diff
             "git log -p --textconv",            # runs the configured textconv filter
             "rg --hostname-bin=whoami x",       # rg runs this to build hyperlinks
+            "git diff --output=src/guardrails.py",  # "read-only" git writes a file
+            "git show HEAD --output notes.md",
+            "git log -p --out=notes.md",        # abbreviation of --output
+            "find . -fprint0 list.txt",         # find writes its results to a file
+            "file -C -m magic",                 # compiles magic.mgc into cwd
         ],
     )
     def test_asks(self, cmd):
@@ -112,6 +117,7 @@ class TestShellBypasses:
         [
             "ls -la", "cat notes.md", "git log --oneline", "git status", "find . -name '*.py'",
             "git grep -n TODO", "git diff --no-ext-diff", "rg --pre-glob '*.gz' x",
+            "git diff --output-indicator-new=+", "file notes.md",
         ],
     )
     def test_read_only_inside_workspace_still_runs(self, cmd):

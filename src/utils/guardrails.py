@@ -64,11 +64,20 @@ _GIT_READONLY = {
 # Long flags also match git-style abbreviations (--open-files); short letters
 # also match inside a bundle (-iOvim).
 _EXEC_FLAGS = {
-    "find": {"-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls"},
+    "find": {"-exec", "-execdir", "-ok", "-okdir"},
     "rg": {"--pre", "--hostname-bin"},
     "git": {"--open-files-in-pager", "--ext-diff", "--textconv"},
 }
 _EXEC_SHORT = {"git": "O"}  # git grep -O<pager>
+
+# Flags that make an otherwise read-only command write a file. These get past
+# safe_path's write rules, so they could overwrite Atlas's own source or .git.
+_WRITE_FLAGS = {
+    "find": {"-fprint", "-fprint0", "-fprintf", "-fls"},
+    "git": {"--output"},
+    "file": {"--compile"},
+}
+_WRITE_SHORT = {"file": "C"}
 
 
 def _risky_flag(args: list[str], longs: set[str], shorts: str) -> str | None:
@@ -205,6 +214,8 @@ def classify_command(command: str, cwd: str | None = None) -> tuple[str, str]:
         ask_reason = "Only read-only git subcommands run without asking."
     elif _risky_flag(tokens[1:], _EXEC_FLAGS.get(first, set()), _EXEC_SHORT.get(first, "")):
         ask_reason = f"This {first} invocation runs another program."
+    elif _risky_flag(tokens[1:], _WRITE_FLAGS.get(first, set()), _WRITE_SHORT.get(first, "")):
+        ask_reason = f"This {first} invocation writes a file."
     elif outside := _outside_path_arg(tokens[1:], cwd):
         ask_reason = f"{outside} is outside the allowed workspace."
 
