@@ -24,6 +24,8 @@ from src.utils.logging import Timer, Tracer
 
 MAX_TOOL_ITERATIONS = 40
 MAX_PAUSE_RESUMES = 5
+INTERRUPTED = "Interrupted while running; it may have partly run."
+NOT_RUN = "Not run: the turn was interrupted before this tool started."
 
 
 class Renderer(Protocol):
@@ -129,6 +131,9 @@ class Agent:
         """Run one user turn to completion. Returns the final assistant text."""
         self.tracer.turn += 1
         self.tracer.emit("user_message", text=user_input)
+        # A previous turn may have stopped half-way (max_tokens on a tool call,
+        # a second Ctrl-C, a crash mid-stream). Close it before adding to it.
+        self.session.repair_tail()
         self.session.add_user(user_input)
         self._inject_memories(user_input)
 
@@ -208,14 +213,17 @@ class Agent:
         saved, and the exception is re-raised. The history stays valid.
         """
         results: list[dict[str, Any]] = []
+        running = None
         try:
             for block in response.content:
                 if block.type != "tool_use":
                     continue
+                running = block.id
                 with Timer() as timer:
                     text, ok = dispatch(block.name, dict(block.input or {}), self.ctx)
-                self.tracer.tool_call(block.name, block.input, text, ok, timer.elapsed)
-                self.renderer.on_tool_result(block.name, text, ok)
+                running = None
+                # Record before tracing or rendering, so a crash there still
+                # hands the model the real output of a tool that finished.
                 entry: dict[str, Any] = {
                     "type": "tool_result",
                     "tool_use_id": block.id,
@@ -224,7 +232,9 @@ class Agent:
                 if not ok:
                     entry["is_error"] = True
                 results.append(entry)
-        except BaseException:
+                self.tracer.tool_call(block.name, block.input, text, ok, timer.elapsed)
+                self.renderer.on_tool_result(block.name, text, ok)
+        except BaseException as exc:
             # Ctrl-C (KeyboardInterrupt) or similar stopped us mid-tool. The
             # assistant's tool_use blocks are already in the session, and the API
             # rejects any tool_use without a tool_result in the next message.
@@ -234,10 +244,16 @@ class Agent:
                     results.append({
                         "type": "tool_result",
                         "tool_use_id": block.id,
-                        "content": "Interrupted before this tool finished; it may have partly run.",
+                        "content": INTERRUPTED if block.id == running else NOT_RUN,
                         "is_error": True,
                     })
+            self.tracer.emit("tools_interrupted", error=type(exc).__name__,
+                             running=running, finished=sorted(done))
             self.session.add_tool_results(results)
-            self.session.save()
+            try:
+                self.session.save()
+            except Exception as save_exc:
+                # Never let a failed save replace the interrupt the user caused.
+                self.tracer.emit("save_failed", error=str(save_exc))
             raise
         return results

@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from rich.console import Console  # noqa: E402
+from rich.markup import escape  # noqa: E402
 from rich.table import Table  # noqa: E402
 
 from src.agent.loop import Agent  # noqa: E402
@@ -166,7 +167,7 @@ def repl(agent: Agent, renderer: ConsoleRenderer) -> None:
             console.print("\n  [yellow]Interrupted.[/]")
         except Exception as exc:  # noqa: BLE001 - keep the REPL alive
             agent.tracer.emit("error", error=f"{type(exc).__name__}: {exc}")
-            console.print(f"\n  [red]{type(exc).__name__}[/] {exc}")
+            console.print(f"\n  [red]{type(exc).__name__}[/] {escape(str(exc))}")
 
     _cmd_cost(agent)
 
@@ -198,9 +199,9 @@ def main() -> int:
         try:
             session = Session.load(target)
         except FileNotFoundError as exc:
-            console.print(f"[red]{exc}[/]")
+            console.print(f"[red]{escape(str(exc))}[/]")
             return 1
-        console.print(f"[dim]Resumed session {session.id}: {session.title}[/]")
+        console.print(f"[dim]Resumed session {session.id}: {escape(session.title)}[/]")
 
     renderer = ConsoleRenderer(show_thinking=args.thinking)
     agent = Agent(
