@@ -65,6 +65,19 @@ class TestFileTools:
         out = files.search_text(ctx=ctx, pattern=r"def target", path=str(workspace))
         assert "f.py:1" in out
 
+    def test_search_text_does_not_follow_symlinks_out_of_the_workspace(
+        self, ctx, workspace, tmp_path_factory
+    ):
+        # A cloned repo can ship a symlink that points at ~/.ssh or similar.
+        outside = tmp_path_factory.mktemp("outside") / "secret.txt"
+        outside.write_text("CANARY outside\n")
+        (workspace / "inside.txt").write_text("CANARY inside\n")
+        (workspace / "out_link.txt").symlink_to(outside)
+        (workspace / "in_link.txt").symlink_to(workspace / "inside.txt")
+        out = files.search_text(ctx=ctx, pattern="CANARY", path=str(workspace))
+        assert "CANARY outside" not in out
+        assert "in_link.txt" in out, "a symlink that stays inside is still searched"
+
     def test_search_text_reports_bad_regex(self, ctx, workspace):
         assert "Invalid regular expression" in files.search_text(
             ctx=ctx, pattern="[unclosed", path=str(workspace)

@@ -79,6 +79,15 @@ _WRITE_FLAGS = {
 }
 _WRITE_SHORT = {"file": "C"}
 
+# Flags that follow symlinks during a recursive read. A cloned repo can ship a
+# link to ~/.ssh, so following it reads outside the workspace.
+_FOLLOW_FLAGS = {
+    "grep": {"--dereference-recursive"},
+    "rg": {"--follow"},
+    "find": {"-L", "-follow"},
+}
+_FOLLOW_SHORT = {"grep": "RS", "rg": "L"}  # rg -S is smart-case, so only L
+
 
 def _risky_flag(args: list[str], longs: set[str], shorts: str) -> str | None:
     """Return the first argument that is one of the given flags, if any."""
@@ -216,6 +225,8 @@ def classify_command(command: str, cwd: str | None = None) -> tuple[str, str]:
         ask_reason = f"This {first} invocation runs another program."
     elif _risky_flag(tokens[1:], _WRITE_FLAGS.get(first, set()), _WRITE_SHORT.get(first, "")):
         ask_reason = f"This {first} invocation writes a file."
+    elif _risky_flag(tokens[1:], _FOLLOW_FLAGS.get(first, set()), _FOLLOW_SHORT.get(first, "")):
+        ask_reason = f"This {first} invocation follows symlinks, which can lead outside the workspace."
     elif outside := _outside_path_arg(tokens[1:], cwd):
         ask_reason = f"{outside} is outside the allowed workspace."
 

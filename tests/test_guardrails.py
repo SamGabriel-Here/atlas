@@ -107,6 +107,12 @@ class TestShellBypasses:
             "git log -p --out=notes.md",        # abbreviation of --output
             "find . -fprint0 list.txt",         # find writes its results to a file
             "file -C -m magic",                 # compiles magic.mgc into cwd
+            "grep -R key .",                    # GNU grep -R follows symlinks out
+            "grep -rS key .",                   # BSD grep -S does too
+            "grep --dereference-recursive key .",
+            "rg -L key",
+            "rg --follow key",
+            "find -L . -name '*.pem'",
         ],
     )
     def test_asks(self, cmd):
@@ -118,6 +124,7 @@ class TestShellBypasses:
             "ls -la", "cat notes.md", "git log --oneline", "git status", "find . -name '*.py'",
             "git grep -n TODO", "git diff --no-ext-diff", "rg --pre-glob '*.gz' x",
             "git diff --output-indicator-new=+", "file notes.md",
+            "grep -rn key .", "rg -S key",      # rg -S is smart-case, not follow
         ],
     )
     def test_read_only_inside_workspace_still_runs(self, cmd):

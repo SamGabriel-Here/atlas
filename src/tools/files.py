@@ -176,6 +176,10 @@ def search_text(
             if not fnmatch.fnmatch(name, file_glob):
                 continue
             fpath = Path(dirpath) / name
+            try:
+                safe_path(str(fpath))  # a symlink can point outside the workspace
+            except GuardrailError:
+                continue
             if _is_probably_binary(fpath):
                 continue
             try:
