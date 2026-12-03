@@ -27,6 +27,15 @@ from src.tools.registry import ToolContext, arr, i, obj, s, tool
 def remember(ctx: ToolContext, text: str, tags: list[str] | None = None) -> str:
     if ctx.memory is None or not getattr(ctx.memory, "enabled", False):
         return "Long-term memory is disabled, so nothing was saved."
+    # A memory is replayed into every later session, so text a web page or file
+    # slipped into the conversation could persist as an instruction. Ask first.
+    if ctx.approve is None:
+        return "Not saved: there is no way to ask the user for approval here."
+    if not ctx.approve(
+        command=f"remember: {text}",
+        reason="Atlas wants to keep this in long-term memory for future sessions.",
+    ):
+        return "The user declined to save this memory. Do not retry it."
     mem_id = ctx.memory.remember(text, tags or [])
     return f"Saved to long-term memory (id {mem_id})."
 

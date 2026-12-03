@@ -42,7 +42,9 @@ _DESTRUCTIVE = re.compile(
 )
 
 # Shell metacharacters that can chain, redirect or substitute a second command.
-_SHELL_OPERATORS = re.compile(r"[;&|><`$\n\r]")
+# `{` is here because the shell expands `{a,b}` after the path check has run,
+# so `cat {~/.ssh/id_rsa,x}` would otherwise read outside the workspace.
+_SHELL_OPERATORS = re.compile(r"[;&|><`$\n\r{]")
 
 # Programs that run arbitrary code or install packages. Never auto-approved,
 # even if a user's ATLAS_SHELL_ALLOWLIST still names them.
@@ -59,10 +61,45 @@ _GIT_READONLY = {
 }
 
 # Flags that make an otherwise read-only command run another program.
+# Long flags also match git-style abbreviations (--open-files); short letters
+# also match inside a bundle (-iOvim).
 _EXEC_FLAGS = {
-    "find": {"-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls"},
-    "rg": {"--pre"},
+    "find": {"-exec", "-execdir", "-ok", "-okdir"},
+    "rg": {"--pre", "--hostname-bin"},
+    "git": {"--open-files-in-pager", "--ext-diff", "--textconv"},
 }
+_EXEC_SHORT = {"git": "O"}  # git grep -O<pager>
+
+# Flags that make an otherwise read-only command write a file. These get past
+# safe_path's write rules, so they could overwrite Atlas's own source or .git.
+_WRITE_FLAGS = {
+    "find": {"-fprint", "-fprint0", "-fprintf", "-fls"},
+    "git": {"--output"},
+    "file": {"--compile"},
+}
+_WRITE_SHORT = {"file": "C"}
+
+# Flags that follow symlinks during a recursive read. A cloned repo can ship a
+# link to ~/.ssh, so following it reads outside the workspace.
+_FOLLOW_FLAGS = {
+    "grep": {"--dereference-recursive"},
+    "rg": {"--follow"},
+    "find": {"-L", "-follow"},
+}
+_FOLLOW_SHORT = {"grep": "RS", "rg": "L"}  # rg -S is smart-case, so only L
+
+
+def _risky_flag(args: list[str], longs: set[str], shorts: str) -> str | None:
+    """Return the first argument that is one of the given flags, if any."""
+    for arg in args:
+        name = arg.split("=", 1)[0]
+        if name in longs:
+            return arg
+        if name.startswith("--") and len(name) > 2 and any(f.startswith(name) for f in longs):
+            return arg
+        if shorts and re.match(r"-[^-]", arg) and set(arg[1:]) & set(shorts):
+            return arg
+    return None
 
 # Patterns that look like credentials. Redacted before anything is written to
 # the trace log, so a leaked key in tool output does not become a leaked key on disk.
@@ -184,8 +221,12 @@ def classify_command(command: str, cwd: str | None = None) -> tuple[str, str]:
     elif first == "git" and (len(tokens) < 2 or tokens[1] not in _GIT_READONLY):
         # Also catches `git -c core.pager=...`, where an option comes before the subcommand.
         ask_reason = "Only read-only git subcommands run without asking."
-    elif _EXEC_FLAGS.get(first, set()) & {t.split("=", 1)[0] for t in tokens[1:]}:
+    elif _risky_flag(tokens[1:], _EXEC_FLAGS.get(first, set()), _EXEC_SHORT.get(first, "")):
         ask_reason = f"This {first} invocation runs another program."
+    elif _risky_flag(tokens[1:], _WRITE_FLAGS.get(first, set()), _WRITE_SHORT.get(first, "")):
+        ask_reason = f"This {first} invocation writes a file."
+    elif _risky_flag(tokens[1:], _FOLLOW_FLAGS.get(first, set()), _FOLLOW_SHORT.get(first, "")):
+        ask_reason = f"This {first} invocation follows symlinks, which can lead outside the workspace."
     elif outside := _outside_path_arg(tokens[1:], cwd):
         ask_reason = f"{outside} is outside the allowed workspace."
 

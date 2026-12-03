@@ -145,3 +145,5 @@ CONFIG = Config()
 
 for _d in (DATA_DIR, LOG_DIR, SESSION_DIR):
     _d.mkdir(parents=True, exist_ok=True)
+    # Sessions, memories and traces are private to the user who runs Atlas.
+    _d.chmod(0o700)

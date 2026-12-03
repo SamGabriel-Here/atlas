@@ -369,6 +369,27 @@ class TestSession:
         assert again.messages[0]["content"] == "hello"
         assert again.title == "hello"
 
+    def test_saved_file_is_private_to_the_user(self, tmp_path, monkeypatch):
+        import stat
+
+        monkeypatch.setattr("src.agent.session.SESSION_DIR", tmp_path)
+        s = Session()
+        s.add_user("hello")
+        s.save()
+        assert stat.S_IMODE(s.path.stat().st_mode) == 0o600
+
+    def test_secrets_in_tool_output_are_redacted_on_disk_only(self, tmp_path, monkeypatch):
+        monkeypatch.setattr("src.agent.session.SESSION_DIR", tmp_path)
+        key = "sk-ant-api03-FAKEFAKEFAKEFAKEFAKE"
+        s = Session()
+        s.add_user("read .env")
+        s.add_tool_results([{"type": "tool_result", "tool_use_id": "t1",
+                             "content": f"ANTHROPIC_API_KEY={key}"}])
+        s.save()
+        assert key not in s.path.read_text()
+        # The live conversation is untouched; only the copy on disk is masked.
+        assert key in s.messages[-1]["content"][0]["content"]
+
     def test_drop_system_messages_leaves_the_rest(self):
         s = Session()
         s.add_user("hi")

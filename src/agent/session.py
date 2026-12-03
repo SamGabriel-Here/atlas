@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from src.models.config import SESSION_DIR
+from src.utils.guardrails import redact
 
 
 def _to_jsonable(value: Any) -> Any:
@@ -95,17 +96,26 @@ class Session:
 
     def save(self) -> None:
         SESSION_DIR.mkdir(parents=True, exist_ok=True)
+        messages = _to_jsonable(self.messages)  # fresh copies, safe to edit
+        for message in messages:
+            # Mask credentials a tool printed (a cat of .env, say). Only the copy
+            # on disk; the live conversation keeps the real text.
+            for block in message["content"] if isinstance(message["content"], list) else []:
+                if isinstance(block, dict) and block.get("type") == "tool_result" \
+                        and isinstance(block.get("content"), str):
+                    block["content"] = redact(block["content"])
         payload = {
             "id": self.id,
             "title": self.title,
             "created_at": self.created_at,
             "updated_at": datetime.now(timezone.utc).isoformat(),
-            "messages": _to_jsonable(self.messages),
+            "messages": messages,
         }
         # Write aside, then swap in: an interrupt mid-write leaves the old
         # file intact instead of a truncated one that --resume cannot read.
         tmp = self.path.with_name(self.path.name + ".tmp")
         tmp.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
+        tmp.chmod(0o600)  # transcripts can hold anything a tool read
         os.replace(tmp, self.path)
 
     @classmethod
