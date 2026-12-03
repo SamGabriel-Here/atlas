@@ -19,7 +19,8 @@ jar directly rather than waiting for mappings...
 
 ```bash
 cd atlas
-python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.lock && .venv/bin/pip install -e . --no-deps
 cp .env.example .env      # then put your key in it
 .venv/bin/python main.py
 ```
