@@ -90,8 +90,9 @@ and source decide what these guardrails allow.
 
 `remember`, `recall`, `forget`, backed by a local Chroma vector store.
 Relevant memories are retrieved and injected automatically at the start of each
-turn, so you don't have to ask. Memory is local; nothing is sent anywhere except as
-context on your own requests.
+turn, so you don't have to ask. Atlas asks you before it saves a memory, since a
+saved one comes back in every later session. Memory is local; nothing is sent
+anywhere except as context on your own requests.
 
 ## Configuration
 

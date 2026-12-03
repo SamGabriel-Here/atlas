@@ -96,14 +96,14 @@ class ConsoleRenderer:
         self._wrote_any = False
 
     def approve(self, command: str, reason: str) -> bool:
-        """Ask the user before running an unrecognized shell command."""
+        """Ask the user before an unrecognized shell command or a memory save."""
         self._end_line()
         console.print()
-        console.print("  [bold yellow]shell approval[/]", highlight=False)
+        console.print("  [bold yellow]approval needed[/]", highlight=False)
         console.print(f"  [white]{escape(command)}[/]", highlight=False)
         console.print(f"  [dim]{escape(reason)}[/]", highlight=False)
         try:
-            answer = console.input("  run it? [y/N] ").strip().lower()
+            answer = console.input("  allow it? [y/N] ").strip().lower()
         except (EOFError, KeyboardInterrupt):
             console.print()
             return False
