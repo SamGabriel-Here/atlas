@@ -1,0 +1,8 @@
+version: 2
+updates:
+  # Python deps live in requirements.lock, which Dependabot can't read;
+  # the weekly pip-audit run in CI covers those instead.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
