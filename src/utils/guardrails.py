@@ -13,6 +13,19 @@ from pathlib import Path
 from src.models.config import CONFIG, PROJECT_ROOT
 
 
+# Characters that make a terminal act instead of print: C0 controls (but tab
+# and newline), DEL, 8-bit C1 controls such as CSI, and the bidi marks that
+# reorder what you read. Model output and tool output must never send these raw.
+_CONTROL = {c: f"\\x{c:02x}" for c in (*range(0x20), 0x7F, *range(0x80, 0xA0)) if c not in (9, 10)}
+_CONTROL.update({c: f"\\u{c:04x}" for c in (0x200E, 0x200F, *range(0x202A, 0x202F),
+                                            *range(0x2066, 0x206A))})
+
+
+def visible(text: str) -> str:
+    """Show terminal control and bidi characters as escapes instead of obeying them."""
+    return text.translate(_CONTROL)
+
+
 class GuardrailError(Exception):
     """Raised when a tool call is refused. Surfaced to the model as a tool error."""
 
@@ -200,6 +213,10 @@ def classify_command(command: str, cwd: str | None = None) -> tuple[str, str]:
 
     if _DESTRUCTIVE.search(stripped):
         return "deny", "Command matches a destructive pattern and is blocked."
+
+    if visible(stripped) != stripped:
+        return "deny", ("Command contains terminal control or bidi characters, which "
+                        "could make the approval prompt show something other than what runs.")
 
     if CONFIG.shell_mode == "yolo":
         return "allow", "shell_mode=yolo"

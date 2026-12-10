@@ -26,6 +26,7 @@ from rich.text import Text
 from rich.theme import Theme
 
 from src.models.config import CONFIG
+from src.utils.guardrails import visible
 
 # The palette, in one place. Brass is Atlas, sepia labels, hairlines structure,
 # vermilion is the only alarm colour.
@@ -323,9 +324,10 @@ class ConsoleRenderer:
             self._settle()
             self._mode = "thinking"
             console.print(Text("    thinking", style=f"italic {SEPIA}"))
-        console.print(Text(text, style=f"italic {HAIR}"), end="", soft_wrap=True)
+        console.print(Text(visible(text), style=f"italic {HAIR}"), end="", soft_wrap=True)
 
     def on_text_delta(self, text: str) -> None:
+        text = visible(text)  # also when piped: `atlas -p ... | cat` reaches a terminal
         if self._mode != "text":
             self._settle()
             self._mode = "text"
@@ -351,7 +353,8 @@ class ConsoleRenderer:
         label = TOOL_ICON.get(name, name)
         subject = next((str(tool_input[k]) for k in SUBJECT_KEYS
                         if tool_input and tool_input.get(k)), "")
-        summary = _summary(result, subject)
+        summary = visible(_summary(result, subject))
+        subject = visible(subject)
         took = f"   {elapsed:.1f}s" if elapsed >= 0.05 else ""
         mark = "" if ok else "✕ "
         # indent, label column, the space-dots-space join, right margin, mark
@@ -365,7 +368,7 @@ class ConsoleRenderer:
 
     def on_notice(self, message: str) -> None:
         self._settle()
-        console.print(Text.assemble(("    NOTE  ", SEPIA), (message, "default")))
+        console.print(Text.assemble(("    NOTE  ", SEPIA), (visible(message), "default")))
 
     def on_turn_end(self, cost: float, usage: Any) -> None:
         self._settle()
@@ -400,8 +403,8 @@ class ConsoleRenderer:
             ("  needs your mark  ", f"italic {VERM}"),
             ("─" * max(4, console.width - 34), VERM),
         ))
-        console.print(Text.assemble(("      ", ""), (command, "bold")))
-        console.print(Text(f"      {reason}", style=f"italic {SEPIA}"))
+        console.print(Text.assemble(("      ", ""), (visible(command), "bold")))
+        console.print(Text(f"      {visible(reason)}", style=f"italic {SEPIA}"))
         try:
             answer = console.input(Text.assemble(("      mark it?  ", VERM), ("y / N  ", SEPIA)))
         except (EOFError, KeyboardInterrupt):
