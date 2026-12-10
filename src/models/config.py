@@ -98,6 +98,10 @@ class Config:
     model: str = field(default_factory=lambda: os.getenv("ATLAS_MODEL", DEFAULT_MODEL))
     effort: str = field(default_factory=lambda: os.getenv("ATLAS_EFFORT", "high"))
     max_tokens: int = field(default_factory=lambda: _env_int("ATLAS_MAX_TOKENS", 64000))
+    # Only drives the context scale bar; the API enforces the real limit.
+    context_window: int = field(
+        default_factory=lambda: _env_int("ATLAS_CONTEXT_WINDOW", 1_000_000)
+    )
 
     workspace_roots: list[Path] = field(default_factory=_roots)
     shell_mode: str = field(default_factory=lambda: os.getenv("ATLAS_SHELL_MODE", "ask"))

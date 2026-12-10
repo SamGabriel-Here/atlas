@@ -15,20 +15,20 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from rich.console import Console  # noqa: E402
 from rich.markup import escape  # noqa: E402
 from rich.table import Table  # noqa: E402
 
 from src.agent.loop import Agent  # noqa: E402
 from src.agent.session import Session  # noqa: E402
-from src.models.config import CONFIG  # noqa: E402
-from src.utils.render import ConsoleRenderer  # noqa: E402
+from src.models.config import CONFIG, SESSION_DIR  # noqa: E402
+from src.utils.render import BRASS, VERM, ConsoleRenderer, console, title_plate  # noqa: E402
 
-console = Console()
 
-BANNER = r"""
-  atlas
-"""
+def _next_figure(session: Session) -> int:
+    """Questions are numbered like figures on a plate: FIG. 1, FIG. 2, ..."""
+    asked = sum(1 for m in session.messages
+                if m.get("role") == "user" and isinstance(m.get("content"), str))
+    return asked + 1
 
 HELP = """\
   /help              this message
@@ -143,15 +143,19 @@ def repl(agent: Agent, renderer: ConsoleRenderer) -> None:
 
     prompt = PromptSession(history=FileHistory(str(DATA_DIR / ".input_history")))
 
-    console.print(BANNER, style="bold")
-    console.print(
-        f"  [dim]{CONFIG.model} · effort {CONFIG.effort} · "
-        f"{agent.memory.count()} memories · /help[/]\n"
-    )
+    from prompt_toolkit.formatted_text import FormattedText
+
+    # The plate number counts saved sessions, this one included.
+    plates = len(list(SESSION_DIR.glob("*.json")))
+    plate = plates if agent.session.path.exists() else plates + 1
+    memories = agent.memory.count() if agent.memory.enabled else None
+    console.print(title_plate(plate, os.path.abspath(agent.cwd), memories))
 
     while True:
+        figure = _next_figure(agent.session)
+        renderer.figure = figure
         try:
-            line = prompt.prompt("› ").strip()
+            line = prompt.prompt(FormattedText([(f"bold {BRASS}", f"  FIG. {figure}  ")])).strip()
         except (EOFError, KeyboardInterrupt):
             console.print()
             break
@@ -164,10 +168,12 @@ def repl(agent: Agent, renderer: ConsoleRenderer) -> None:
         try:
             agent.run_turn(line)
         except KeyboardInterrupt:
-            console.print("\n  [yellow]Interrupted.[/]")
+            renderer.close()
+            console.print(f"\n    [italic {VERM}]stopped mid-survey.[/]\n")
         except Exception as exc:  # noqa: BLE001 - keep the REPL alive
+            renderer.close()
             agent.tracer.emit("error", error=f"{type(exc).__name__}: {exc}")
-            console.print(f"\n  [red]{type(exc).__name__}[/] {escape(str(exc))}")
+            console.print(f"\n    [bold {VERM}]{type(exc).__name__}[/] {escape(str(exc))}\n")
 
     _cmd_cost(agent)
 
@@ -228,7 +234,10 @@ def main() -> int:
         )
 
     if args.prompt:
-        agent.run_turn(args.prompt)
+        try:
+            agent.run_turn(args.prompt)
+        finally:
+            renderer.close()
         return 0
 
     repl(agent, renderer)

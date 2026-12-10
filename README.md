@@ -7,13 +7,18 @@ approval gate, and remembers things about you across sessions.
 Built on the Anthropic API directly, with no framework in between.
 
 ```
-› what did I decide about the trimeffects port?
+  FIG. 2  what did I decide about the trimeffects port?
+    recall  trimeffects ··························· 1 match · 26.x port notes   0.1s
 
-  memory? 1 match
-Yarn mappings stopped at 1.21.11, so the 26.x port targets the unobfuscated
-jar directly rather than waiting for mappings...
-  $0.0184 this session
+  ▏ Yarn mappings stopped at 1.21.11, so the 26.x port targets the
+  ▏ unobfuscated jar directly rather than waiting for mappings...
+
+  FIG. 2  $0.0184 · 12.1k in context · 88% from cache     0 ▄─────────── 1M
 ```
+
+The terminal look is a "survey plate": tracked capitals and hairlines instead of
+boxes, leader dots from each tool to its result, a scale bar for the context
+window. Piped output (`-p ... | less`) stays plain Markdown.
 
 ## Setup
 
@@ -103,6 +108,7 @@ Everything lives in `.env`. See `.env.example` for the full list.
 | `ATLAS_MODEL` | `claude-opus-5-5` | any current Claude model id |
 | `ATLAS_EFFORT` | `high` | `low` to `max`; how hard it thinks and works |
 | `ATLAS_MAX_TOKENS` | `64000` | ceiling on thinking + response per turn |
+| `ATLAS_CONTEXT_WINDOW` | `1000000` | size of the footer's context scale bar (display only) |
 | `ATLAS_WORKSPACE_ROOTS` | `~/Desktop` | colon-separated; the only reachable dirs |
 | `ATLAS_SHELL_MODE` | `ask` | `ask`, `allowlist` (no prompts, deny unknown), `yolo` |
 | `ATLAS_MEMORY_MIN_SCORE` | `0.15` | absolute relevance floor for recall |
