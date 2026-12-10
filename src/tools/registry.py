@@ -6,7 +6,7 @@ definitions and dispatches tool_use blocks to the matching Python function.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Callable, Protocol
 
 
