@@ -7,7 +7,7 @@ import os
 import re
 from pathlib import Path
 
-from src.tools.registry import ToolContext, arr, b, i, obj, s, tool
+from src.tools.registry import ToolContext, b, i, obj, s, tool
 from src.utils.guardrails import GuardrailError, safe_path
 
 MAX_READ_BYTES = 400_000
