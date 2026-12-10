@@ -118,6 +118,35 @@ def test_every_rule_stops_at_the_title_rule(tty, monkeypatch):
     assert max(len(line.rstrip()) for line in plain(tty).splitlines()) <= 78
 
 
+ESCAPES = "\x1b]52;c;ZXZpbA==\x07\x1b[6n\x9b31m\u202e"  # clipboard write, input injection, CSI, bidi
+
+
+def _obeyed(con) -> bool:
+    """True if any hostile sequence reached the terminal as live bytes."""
+    raw = con.file.getvalue()
+    # Not \x1b[2K: rich emits that itself when it redraws the live answer.
+    return any(s in raw for s in ("\x1b]52", "\x1b[6n", "\x9b", "\u202e"))
+
+
+def test_answer_cannot_drive_the_terminal(tty):
+    r = ConsoleRenderer()
+    r.on_text_delta("copied " + ESCAPES)
+    r.on_turn_end(0.0, USAGE)
+    assert not _obeyed(tty) and "\\x1b]52" in plain(tty)
+
+
+def test_tool_output_cannot_drive_the_terminal(tty):
+    ConsoleRenderer().on_tool_result("web_fetch", "page " + ESCAPES, True,
+                                     tool_input={"url": "https://x.test/" + ESCAPES})
+    assert not _obeyed(tty)
+
+
+def test_approval_shows_hidden_characters_instead_of_obeying_them(tty, monkeypatch):
+    monkeypatch.setattr(tty, "input", lambda prompt="": "n")
+    ConsoleRenderer().approve("npm publish\x1b[2K\x1b[1G npm test", "not allowlisted")
+    assert not _obeyed(tty) and "npm publish\\x1b[2K" in plain(tty)
+
+
 def test_failed_tool_is_marked(tty):
     ConsoleRenderer().on_tool_result("run_command", "boom", False, tool_input={"command": "make"})
     assert "✕" in plain(tty)

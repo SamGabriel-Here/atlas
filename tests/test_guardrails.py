@@ -162,6 +162,18 @@ class TestShellBypasses:
         assert self.verdict("python3 x.py") == "ask"
         assert self.verdict("pip install x") == "ask"
 
+    @pytest.mark.parametrize("cmd", [
+        "npm publish\x1b[2K\x1b[1G npm test",  # erases itself in the approval prompt
+        "make deploy\x9b2K",                  # 8-bit CSI, same trick
+        "make \u202etset",                    # bidi override reverses what you read
+        "make deploy\r make test",
+    ])
+    def test_terminal_control_characters_are_refused(self, cmd):
+        assert self.verdict(cmd) == "deny"
+
+    def test_tabs_and_newlines_are_still_fine(self):
+        assert self.verdict("ls\t-la") == "allow"
+
     def test_allowlist_mode_denies_what_would_ask(self, monkeypatch):
         from src.models import config as config_mod
 
