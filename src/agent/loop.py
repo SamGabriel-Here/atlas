@@ -29,10 +29,12 @@ NOT_RUN = "Not run: the turn was interrupted before this tool started."
 
 
 class Renderer(Protocol):
+    def on_waiting(self) -> None: ...
     def on_thinking_delta(self, text: str) -> None: ...
     def on_text_delta(self, text: str) -> None: ...
     def on_block_start(self, kind: str, name: str | None) -> None: ...
-    def on_tool_result(self, name: str, result: str, ok: bool) -> None: ...
+    def on_tool_result(self, name: str, result: str, ok: bool,
+                       tool_input: dict | None = None, elapsed: float = 0.0) -> None: ...
     def on_notice(self, message: str) -> None: ...
     def on_turn_end(self, cost: float, usage: Any) -> None: ...
 
@@ -139,9 +141,12 @@ class Agent:
 
         final_text: list[str] = []
         pauses = 0
+        usage = None
 
         for _ in range(MAX_TOOL_ITERATIONS):
+            self.renderer.on_waiting()
             response = self._request()
+            usage = response.usage
             self.tracer.record_usage(response.usage)
             self.session.add_assistant(response.content)
 
@@ -199,7 +204,7 @@ class Agent:
             )
 
         self.session.save()
-        self.renderer.on_turn_end(self.tracer.total_cost, None)
+        self.renderer.on_turn_end(self.tracer.total_cost, usage)
         return "\n".join(final_text).strip()
 
     def _run_tools(self, response) -> list[dict[str, Any]]:
@@ -233,7 +238,9 @@ class Agent:
                     entry["is_error"] = True
                 results.append(entry)
                 self.tracer.tool_call(block.name, block.input, text, ok, timer.elapsed)
-                self.renderer.on_tool_result(block.name, text, ok)
+                self.renderer.on_tool_result(block.name, text, ok,
+                                             tool_input=dict(block.input or {}),
+                                             elapsed=timer.elapsed)
         except BaseException as exc:
             # Ctrl-C (KeyboardInterrupt) or similar stopped us mid-tool. The
             # assistant's tool_use blocks are already in the session, and the API

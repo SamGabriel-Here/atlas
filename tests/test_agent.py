@@ -33,13 +33,21 @@ class RecordingRenderer:
     def __init__(self):
         self.notices = []
         self.tool_results = []
+        self.tool_details = []
+        self.waits = 0
+        self.usage = None
 
+    def on_waiting(self): self.waits += 1
     def on_thinking_delta(self, text): pass
     def on_text_delta(self, text): pass
     def on_block_start(self, kind, name): pass
-    def on_tool_result(self, name, result, ok): self.tool_results.append((name, ok))
+
+    def on_tool_result(self, name, result, ok, tool_input=None, elapsed=0.0):
+        self.tool_results.append((name, ok))
+        self.tool_details.append((tool_input, elapsed))
+
     def on_notice(self, message): self.notices.append(message)
-    def on_turn_end(self, cost, usage): pass
+    def on_turn_end(self, cost, usage): self.usage = usage
 
 
 @pytest.fixture
@@ -128,6 +136,23 @@ class TestRunTurn:
         assert len(results) == 1
         assert results[0]["content"][0]["tool_use_id"] == "t1"
         assert "contents" in results[0]["content"][0]["content"]
+
+    def test_renderer_gets_what_the_survey_plate_shows(self, agent, monkeypatch, workspace):
+        """The index line needs the tool's input and time; the footer needs real usage."""
+        target = workspace / "x.txt"
+        target.write_text("contents")
+        replies = iter([
+            response([block(type="tool_use", id="t1", name="read_file",
+                            input={"path": str(target)})], "tool_use"),
+            response([block(type="text", text="done")], "end_turn"),
+        ])
+        monkeypatch.setattr(agent, "_request", lambda: next(replies))
+        agent.run_turn("read x.txt")
+
+        assert agent.renderer.waits == 2  # once before each model request
+        tool_input, elapsed = agent.renderer.tool_details[0]
+        assert tool_input == {"path": str(target)} and elapsed >= 0
+        assert agent.renderer.usage.input_tokens == 10
 
     def test_failing_tool_is_marked_is_error(self, agent, monkeypatch):
         calls = []
@@ -243,7 +268,7 @@ class TestRunTurn:
         )
         monkeypatch.setattr("src.agent.loop.dispatch", lambda *a: ("fine", True))
 
-        def broken_render(name, result, ok):
+        def broken_render(name, result, ok, **_):
             raise RuntimeError("terminal went away")
 
         monkeypatch.setattr(agent.renderer, "on_tool_result", broken_render)
