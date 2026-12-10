@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays: catch advisories published since the last push
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Pinned to commit SHAs (tags can be moved); Dependabot keeps them current.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12" # the version requirements.lock was frozen on
+          cache: pip
+          cache-dependency-path: requirements.lock
+
+      - name: Lint
+        run: |
+          pip install ruff==0.17.6
+          ruff check --select F,E9 .
+
+      - name: Install
+        # Wheels only: no package gets to run a setup.py build script on the runner.
+        run: |
+          pip install --only-binary :all: -r requirements.lock
+          pip install -e . --no-deps
+
+      - name: Test
+        run: python -m pytest -q
+
+      - name: Audit dependencies
+        # The ignored ChromaDB advisories (no fixed release) are all attacks on
+        # Chroma's HTTP server. Atlas only uses the embedded PersistentClient and
+        # never starts that server. Drop these once a fixed chromadb ships.
+        run: |
+          pip install pip-audit==2.10.1
+          pip-audit -r requirements.lock \
+            --ignore-vuln PYSEC-2026-311 \
+            --ignore-vuln PYSEC-2026-3813 \
+            --ignore-vuln PYSEC-2026-3814 \
+            --ignore-vuln PYSEC-2026-3815
